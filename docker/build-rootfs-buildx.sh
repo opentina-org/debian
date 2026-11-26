@@ -167,6 +167,14 @@ echo "==> unpack + repack${MAKE_EXT4:+ + mkfs} under fakeroot (preserve root own
 ${FAKEROOT} bash -e -c '
     raw=$1; wrap=$2; targz=$3; make_ext4=$4; host_mkfs=$5; ext4=$6; mb=$7
     tar --numeric-owner -xpf "$raw" -C "$wrap/rootfs"
+    # BuildKit supplies /etc/hosts during RUN and omits it from the export.
+    # Keep a hosts file supplied by the image and use the final image hostname.
+    etc="$wrap/rootfs/etc"
+    if [ ! -L "$etc/hosts" ] && [ ! -s "$etc/hosts" ]; then
+        name=$(cat "$etc/hostname")
+        printf "127.0.0.1\tlocalhost\n127.0.1.1\t%s\n::1\tlocalhost ip6-localhost ip6-loopback\n" "$name" > "$etc/hosts"
+        chmod 0644 "$etc/hosts"
+    fi
     tar --numeric-owner -cpf - -C "$wrap" rootfs | gzip -9 > "$targz.tmp"
     if [ "$make_ext4" = "1" ] && [ "$host_mkfs" = "1" ]; then
         [ -n "$mb" ] || { mb=$(du -sm "$wrap/rootfs" | cut -f1); mb=$((mb + 400)); }
@@ -185,7 +193,7 @@ if [ "${MAKE_EXT4:-0}" = "1" ] && [ "${_host_mkfs}" = "0" ]; then
     [ -n "${MB}" ] || MB="$(du -sm "${WRAP_DIR}/rootfs" | awk '{print $1+400}')"
     FALLBACK_IMAGE="${OPENTINA_MKE2FS_IMAGE:-opentina-buildenv:24.04}"
     _ext4_base="$(basename "${EXT4_IMG}")"
-    _raw_base="$(basename "${RAW_TAR}")"
+    _tar_base="$(basename "${TAR_GZ}")"
     _pre=""
     if ! docker image inspect "${FALLBACK_IMAGE}" >/dev/null 2>&1; then
         FALLBACK_IMAGE="ubuntu:24.04"
@@ -197,7 +205,7 @@ if [ "${MAKE_EXT4:-0}" = "1" ] && [ "${_host_mkfs}" = "0" ]; then
         -v "${OUT}:/out" \
         --user 0:0 \
         "${FALLBACK_IMAGE}" \
-        bash -c "set -e; ${_pre} mkdir -p /r && tar --numeric-owner -xpf /out/${_raw_base} -C /r && mkfs.ext4 -d /r -L rootfs -m 0 -F /out/${_ext4_base} ${MB}M >/dev/null && chown ${_owner_uid}:${_owner_gid} /out/${_ext4_base}" \
+        bash -c "set -e; ${_pre} mkdir -p /r && tar --numeric-owner --strip-components=1 -xzpf /out/${_tar_base} -C /r && mkfs.ext4 -d /r -L rootfs -m 0 -F /out/${_ext4_base} ${MB}M >/dev/null && chown ${_owner_uid}:${_owner_gid} /out/${_ext4_base}" \
         || { echo "docker mkfs.ext4 failed"; exit 1; }
 fi
 
