@@ -161,6 +161,7 @@ else
     FAKEROOT=""
 fi
 
+PATH="${PATH}:/usr/sbin:/sbin"
 _host_mkfs=0
 command -v mkfs.ext4 >/dev/null 2>&1 && _host_mkfs=1
 
@@ -187,6 +188,7 @@ ${FAKEROOT} bash -e -c '
             has_host_map "127.0.1.1" "$name" "$etc/hosts" || printf "127.0.1.1\t%s\n" "$name" >> "$etc/hosts"
         fi
         has_host_map "::1" "localhost" "$etc/hosts" || printf "::1\tlocalhost ip6-localhost ip6-loopback\n" >> "$etc/hosts"
+        chown 0:0 "$etc/hosts" 2>/dev/null || true
         chmod 0644 "$etc/hosts"
     fi
     tar --numeric-owner -cpf - -C "$wrap" rootfs | gzip -9 > "$targz.tmp"
