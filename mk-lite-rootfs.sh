@@ -177,17 +177,6 @@ update-locale LANG=en_US.UTF-8
 echo root:${ROOT_PASSWORD} | chpasswd
 
 echo debian-lite > /etc/hostname
-if [ ! -L /etc/hosts ]; then
-    [ -f /etc/hosts ] || : > /etc/hosts
-    [ ! -s /etc/hosts ] || [ -z "\$(tail -c 1 /etc/hosts)" ] || printf '\n' >> /etc/hosts
-    awk '{ sub(/#.*/, ""); if (\$1 == "127.0.0.1") for (i = 2; i <= NF; i++) if (\$i == "localhost") f = 1 } END { exit !f }' /etc/hosts \
-        || printf '127.0.0.1\tlocalhost\n' >> /etc/hosts
-    awk '{ sub(/#.*/, ""); if (\$1 == "127.0.1.1") for (i = 2; i <= NF; i++) if (\$i == "debian-lite") f = 1 } END { exit !f }' /etc/hosts \
-        || printf '127.0.1.1\tdebian-lite\n' >> /etc/hosts
-    awk '{ sub(/#.*/, ""); if (\$1 == "::1") for (i = 2; i <= NF; i++) if (\$i == "localhost") f = 1 } END { exit !f }' /etc/hosts \
-        || printf '::1\tlocalhost ip6-localhost ip6-loopback\n' >> /etc/hosts
-    chmod 0644 /etc/hosts
-fi
 
 # OpenTina: kernel+U-Boot load from separate FAT boot partition; do not auto-mount ESP at /boot.
 mkdir -p /etc/systemd/system.conf.d
@@ -210,6 +199,30 @@ if [ "${SKIP_OVERLAY}" != "1" ] && [ -d "${SCRIPT_DIR}/overlay" ]; then
 		--exclude 'etc/apt/sources.list' \
 		"${SCRIPT_DIR}/overlay/" "${ROOT}/"
 fi
+
+echo "==> ensure /etc/hosts localhost + hostname mappings (after overlay)"
+runroot bash -se - "${ROOT}/etc" <<'HOSTS_EOF'
+etc="$1"
+if [ ! -L "$etc/hosts" ]; then
+	name="$(tr -d '\r\n' < "$etc/hostname" 2>/dev/null || true)"
+	if [ -z "$name" ]; then
+		name="debian-lite"
+		printf '%s\n' "$name" > "$etc/hostname"
+	fi
+	[ -f "$etc/hosts" ] || : > "$etc/hosts"
+	[ ! -s "$etc/hosts" ] || [ -z "$(tail -c 1 "$etc/hosts")" ] || printf '\n' >> "$etc/hosts"
+	awk '{ sub(/#.*/, ""); if ($1 == "127.0.0.1") for (i = 2; i <= NF; i++) if ($i == "localhost") f = 1 } END { exit !f }' "$etc/hosts" \
+		|| printf '127.0.0.1\tlocalhost\n' >> "$etc/hosts"
+	if [ "$name" != "localhost" ]; then
+		awk -v h="$name" '{ sub(/#.*/, ""); if ($1 == "127.0.1.1") for (i = 2; i <= NF; i++) if ($i == h) f = 1 } END { exit !f }' "$etc/hosts" \
+			|| printf '127.0.1.1\t%s\n' "$name" >> "$etc/hosts"
+	fi
+	awk '{ sub(/#.*/, ""); if ($1 == "::1") for (i = 2; i <= NF; i++) if ($i == "localhost") f = 1 } END { exit !f }' "$etc/hosts" \
+		|| printf '::1\tlocalhost ip6-localhost ip6-loopback\n' >> "$etc/hosts"
+	chown 0:0 "$etc/hosts"
+	chmod 0644 "$etc/hosts"
+fi
+HOSTS_EOF
 
 SERIAL_TTY="${OPENTINA_SERIAL_TTY:-ttyS0}"
 echo "==> enable opentina-serial-getty@${SERIAL_TTY} (after overlay)"
