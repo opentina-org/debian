@@ -83,7 +83,8 @@ if [ -z "${BASE_FLAVOR+x}" ]; then
     BASE_FLAVOR="-slim"; [ "${DESKTOP}" = "1" ] && BASE_FLAVOR=""
 fi
 OUT_BASE="debian-${RELEASE}-${PROFILE_TAG}-${ARCH}-${TS}"
-ROOTFS_HOSTNAME="${HOSTNAME:-debian-${PROFILE_TAG}}"
+_env_hostname="$(printenv HOSTNAME 2>/dev/null || true)"
+ROOTFS_HOSTNAME="${OPENTINA_DEBIAN_HOSTNAME:-${_env_hostname:-debian-${PROFILE_TAG}}}"
 TAR_GZ="${OUT}/${OUT_BASE}.tar.gz"
 EXT4_IMG="${OUT}/${OUT_BASE}.ext4"
 
