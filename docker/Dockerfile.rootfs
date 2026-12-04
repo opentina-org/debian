@@ -101,9 +101,7 @@ RUN set -eux; \
     update-locale LANG=en_US.UTF-8; \
     echo "root:${ROOT_PASSWORD}" | chpasswd; \
     echo "${HOSTNAME}" > /etc/hostname
-# Note: /etc/hosts is read-only during buildx (BuildKit mounts it). The 127.0.1.1
-# entry from mk-lite-rootfs.sh is dropped here; systemd-hostnamed / cloud-init
-# populate it at first boot if needed.
+# The buildx wrapper supplies /etc/hosts after exporting the rootfs.
 
 # 3. /etc/fstab + systemd manager drop-in (no /boot auto-mount, generous timeout).
 RUN set -eux; \
