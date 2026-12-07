@@ -1,0 +1,14 @@
+[Unit]
+Description=Read the OpenTina display selection at boot
+DefaultDependencies=no
+After=local-fs.target
+Before=sysinit.target
+ConditionPathExists=/etc/opentina-native-x11
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/touch /run/opentina-native-x11
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sysinit.target

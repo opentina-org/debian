@@ -1,4 +1,5 @@
 [Unit]
+ConditionPathExists=!/run/opentina-native-x11
 Description=OpenTina kiosk browser
 After=opentina-weston.service
 Requires=opentina-weston.service

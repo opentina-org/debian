@@ -1,4 +1,5 @@
 [Unit]
+ConditionPathExists=!/run/opentina-native-x11
 Description=OpenTina Weston compositor
 # systemd-tmpfiles creates /tmp/.X11-unix (systemd ships x11.conf). Weston
 # segfaults rather than degrading if xwayland cannot bind there, so make the
