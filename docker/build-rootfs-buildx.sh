@@ -83,6 +83,8 @@ if [ -z "${BASE_FLAVOR+x}" ]; then
     BASE_FLAVOR="-slim"; [ "${DESKTOP}" = "1" ] && BASE_FLAVOR=""
 fi
 OUT_BASE="debian-${RELEASE}-${PROFILE_TAG}-${ARCH}-${TS}"
+_env_hostname="$(printenv HOSTNAME 2>/dev/null || true)"
+ROOTFS_HOSTNAME="${OPENTINA_DEBIAN_HOSTNAME:-${_env_hostname:-debian-${PROFILE_TAG}}}"
 TAR_GZ="${OUT}/${OUT_BASE}.tar.gz"
 EXT4_IMG="${OUT}/${OUT_BASE}.ext4"
 
@@ -133,7 +135,7 @@ docker buildx build "${BUILDER_ARG[@]}" \
     --build-arg "DEBIAN_MIRROR=${DEBIAN_MIRROR:-http://deb.debian.org/debian}" \
     --build-arg "DEBIAN_SECURITY_MIRROR=${DEBIAN_SECURITY_MIRROR:-http://security.debian.org/debian-security}" \
     --build-arg "ROOT_PASSWORD=${ROOT_PASSWORD:-root}" \
-    --build-arg "HOSTNAME=${HOSTNAME:-debian-lite}" \
+    --build-arg "HOSTNAME=${ROOTFS_HOSTNAME}" \
     --build-arg "EXTRA_DEBS=${EXTRA_DEBS:-}" \
     --build-arg "SERIAL_TTY=${OPENTINA_SERIAL_TTY:-ttyS0}" \
     --build-arg "DESKTOP=${DESKTOP}" \
@@ -160,20 +162,43 @@ else
     FAKEROOT=""
 fi
 
+PATH="${PATH}:/usr/sbin:/sbin"
 _host_mkfs=0
 command -v mkfs.ext4 >/dev/null 2>&1 && _host_mkfs=1
 
 echo "==> unpack + repack${MAKE_EXT4:+ + mkfs} under fakeroot (preserve root ownership)"
 ${FAKEROOT} bash -e -c '
-    raw=$1; wrap=$2; targz=$3; make_ext4=$4; host_mkfs=$5; ext4=$6; mb=$7
+    has_host_map() {
+        awk -v ip="$1" -v h="$2" "{ sub(/#.*/, \"\"); if (\$1 == ip) for (i = 2; i <= NF; i++) if (\$i == h) f = 1 } END { exit !f }" "$3"
+    }
+    raw=$1; wrap=$2; targz=$3; make_ext4=$4; host_mkfs=$5; ext4=$6; mb=$7; def_host=$8
     tar --numeric-owner -xpf "$raw" -C "$wrap/rootfs"
+    # BuildKit supplies /etc/hosts during RUN and omits it from the export.
+    # Preserve any overlay entries while ensuring localhost and image hostname mappings exist.
+    etc="$wrap/rootfs/etc"
+    if [ ! -L "$etc/hosts" ]; then
+        name=$(tr -d "\r\n" < "$etc/hostname" 2>/dev/null || true)
+        if [ -z "$name" ]; then
+            name="$def_host"
+            printf "%s\n" "$name" > "$etc/hostname"
+        fi
+        [ -f "$etc/hosts" ] || : > "$etc/hosts"
+        [ ! -s "$etc/hosts" ] || [ -z "$(tail -c 1 "$etc/hosts")" ] || printf "\n" >> "$etc/hosts"
+        has_host_map "127.0.0.1" "localhost" "$etc/hosts" || printf "127.0.0.1\tlocalhost\n" >> "$etc/hosts"
+        if [ -n "$name" ] && [ "$name" != "localhost" ]; then
+            has_host_map "127.0.1.1" "$name" "$etc/hosts" || printf "127.0.1.1\t%s\n" "$name" >> "$etc/hosts"
+        fi
+        has_host_map "::1" "localhost" "$etc/hosts" || printf "::1\tlocalhost ip6-localhost ip6-loopback\n" >> "$etc/hosts"
+        chown 0:0 "$etc/hosts" 2>/dev/null || true
+        chmod 0644 "$etc/hosts"
+    fi
     tar --numeric-owner -cpf - -C "$wrap" rootfs | gzip -9 > "$targz.tmp"
     if [ "$make_ext4" = "1" ] && [ "$host_mkfs" = "1" ]; then
         [ -n "$mb" ] || { mb=$(du -sm "$wrap/rootfs" | cut -f1); mb=$((mb + 400)); }
         rm -f "$ext4"
         mkfs.ext4 -d "$wrap/rootfs" -L rootfs -m 0 -F "$ext4" "${mb}M" >/dev/null
     fi
-' _ "${RAW_TAR}" "${WRAP_DIR}" "${TAR_GZ}" "${MAKE_EXT4:-0}" "${_host_mkfs}" "${EXT4_IMG}" "${ROOTFS_EXT4_MB:-}" \
+' _ "${RAW_TAR}" "${WRAP_DIR}" "${TAR_GZ}" "${MAKE_EXT4:-0}" "${_host_mkfs}" "${EXT4_IMG}" "${ROOTFS_EXT4_MB:-}" "${ROOTFS_HOSTNAME}" \
     || { echo "fakeroot unpack/repack/mkfs failed"; exit 1; }
 
 mv -f "${TAR_GZ}.tmp" "${TAR_GZ}"
@@ -185,7 +210,7 @@ if [ "${MAKE_EXT4:-0}" = "1" ] && [ "${_host_mkfs}" = "0" ]; then
     [ -n "${MB}" ] || MB="$(du -sm "${WRAP_DIR}/rootfs" | awk '{print $1+400}')"
     FALLBACK_IMAGE="${OPENTINA_MKE2FS_IMAGE:-opentina-buildenv:24.04}"
     _ext4_base="$(basename "${EXT4_IMG}")"
-    _raw_base="$(basename "${RAW_TAR}")"
+    _tar_base="$(basename "${TAR_GZ}")"
     _pre=""
     if ! docker image inspect "${FALLBACK_IMAGE}" >/dev/null 2>&1; then
         FALLBACK_IMAGE="ubuntu:24.04"
@@ -197,7 +222,7 @@ if [ "${MAKE_EXT4:-0}" = "1" ] && [ "${_host_mkfs}" = "0" ]; then
         -v "${OUT}:/out" \
         --user 0:0 \
         "${FALLBACK_IMAGE}" \
-        bash -c "set -e; ${_pre} mkdir -p /r && tar --numeric-owner -xpf /out/${_raw_base} -C /r && mkfs.ext4 -d /r -L rootfs -m 0 -F /out/${_ext4_base} ${MB}M >/dev/null && chown ${_owner_uid}:${_owner_gid} /out/${_ext4_base}" \
+        bash -c "set -e; ${_pre} mkdir -p /r && tar --numeric-owner --strip-components=1 -xzpf /out/${_tar_base} -C /r && mkfs.ext4 -d /r -L rootfs -m 0 -F /out/${_ext4_base} ${MB}M >/dev/null && chown ${_owner_uid}:${_owner_gid} /out/${_ext4_base}" \
         || { echo "docker mkfs.ext4 failed"; exit 1; }
 fi
 
