@@ -1,0 +1,26 @@
+[Unit]
+Description=OpenTina native Xorg and Xfce session
+After=systemd-user-sessions.service systemd-logind.service systemd-tmpfiles-setup.service
+Requires=systemd-logind.service
+ConditionPathExists=/run/opentina-native-x11
+ConditionPathExists=/dev/tty0
+
+[Service]
+User=opentina-x11
+PAMName=opentina-x11
+WorkingDirectory=~
+TTYPath=/dev/tty7
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+Environment=XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=XFCE GDK_BACKEND=x11
+EnvironmentFile=-/etc/default/opentina-hmi
+ExecStart=/usr/bin/startx /usr/bin/dbus-run-session /usr/bin/xfce4-session -- /usr/bin/Xorg :0 vt7 -keeptty -nolisten tcp
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

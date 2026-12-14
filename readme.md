@@ -2,6 +2,20 @@
 
 面向 arm64 / armhf 嵌入式平台的 Debian rootfs 构建脚本集合。
 
+## Desktop 显示会话
+
+在 Debian 仓库根目录运行 `DESKTOP=1 ARCH=arm64 docker/build-rootfs-buildx.sh trixie`。桌面构建使用 Docker Buildx。默认会话为 Weston，支持 Xwayland 和现有 kiosk。原生 X11 会话在 tty7 以独立用户启动 Xorg、Xfce 和 xfwm4。
+
+以 root 执行以下命令。选择在下次启动时生效，串口和 SSH 均可操作。
+
+```sh
+opentina-display-session status
+opentina-display-session x11
+reboot
+```
+
+在 Xfce 终端运行 `xprop -root _NET_SUPPORTING_WM_CHECK`，用返回的窗口 ID 执行 `xprop -id <ID> _NET_WM_NAME`，确认窗口管理器为 Xfwm4。用 `glxinfo -B` 记录实际渲染器。无画面时，先从串口执行 `journalctl -b -u opentina-x11` 查看本次启动日志。要切回 Weston，以 root 执行 `opentina-display-session wayland`，再重启。
+
 ## 推荐：Docker 内构建
 
 宿主机只需 **Docker**（不必 `apt install` debootstrap / qemu-user-static）。**不需要 Docker Buildx。**

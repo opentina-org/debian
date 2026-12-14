@@ -1,0 +1,4 @@
+# Local graphical session created by systemd for the dedicated desktop user.
+auth required pam_deny.so
+account required pam_unix.so
+session required pam_systemd.so type=x11 class=user desktop=xfce
