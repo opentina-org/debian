@@ -51,6 +51,8 @@ mk_info "------ overlay ------"
 sudo cp -rf "${DEBIAN_DIR}/overlay/"* "${WORK_ROOTFS_DIR}/"
 
 sudo mount -o bind /dev "${WORK_ROOTFS_DIR}/dev"
+# Keep chroot submounts under /dev from propagating to the host.
+sudo mount --make-private "${WORK_ROOTFS_DIR}/dev"
 
 # shellcheck disable=SC2016
 cat <<'EOF' | sudo chroot "${WORK_ROOTFS_DIR}"
