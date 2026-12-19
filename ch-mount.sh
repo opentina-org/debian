@@ -14,6 +14,8 @@ function mnt() {
 	_M mount -t proc /proc "${2}/proc"
 	_M mount -t sysfs /sys "${2}/sys"
 	_M mount -o bind /dev "${2}/dev"
+	# Keep chroot submounts under /dev from propagating to the host.
+	_M mount --make-private "${2}/dev"
 }
 
 function umnt() {
