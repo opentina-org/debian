@@ -14,7 +14,7 @@ EnvironmentFile=-/etc/default/opentina-hmi
 # Chromium refuses its sandbox as uid 0, which is the only account on a stock
 # image. Confine the browser instead of loosening this if the image grows a
 # regular user.
-ExecStart=/usr/bin/chromium --kiosk --ozone-platform=wayland --no-sandbox \
+ExecStart=/usr/bin/chromium --kiosk --no-first-run --ozone-platform=wayland --no-sandbox \
     --disable-dev-shm-usage --enable-features=UseOzonePlatform \
     file:///usr/share/opentina/demo/index.html
 Restart=on-failure

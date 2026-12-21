@@ -148,6 +148,16 @@ EXT4_SIZE_MB=3072 ./mk-image.sh out/debian-trixie-lite-arm64-*.tar.gz
 
 产物：`out/rootfs.ext4`。
 
+## A733 桌面可选 Mesa 包
+
+`docker/build-rootfs-buildx.sh` 支持 Debian 13 trixie 的 arm64 桌面。设置 `DESKTOP=1` 和 `OPENTINA_TARGET_BOARD=radxa_a7a` 或 `demo_aiot_a733_v3`。同时指定 `OPENTINA_MESA_DEBS_TAR_URL` 与 `OPENTINA_MESA_DEBS_TAR_SHA256`。地址支持 HTTPS 和本机绝对路径的 `file:///` URL。摘要为归档的 64 位十六进制 SHA-256。
+
+该路径使用 Debian 仓库的 Chromium。
+
+未指定 Mesa 归档时沿用原构建配置。
+
+使用 [OpenTina Mesa](https://github.com/opentina-org/mesa) 为本发行版生成的六包归档。裁剪包不含 Mesa VA-API 驱动。构建脚本固定这六个包的 APT 优先级。更新时需提供新归档和摘要。安装若需卸载现有包，构建会停止。
+
 ## 故障排查
 
 串口出现内核 `with environment:` 后直接进入 `/bin/sh`、`can't access tty`、无 systemd 日志：多为 rootfs **缺少 `/sbin/init`**。请重新构建 rootfs（需 **`systemd-sysv`**）。
