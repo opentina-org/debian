@@ -23,6 +23,9 @@
 #   DESKTOP=0|1                 desktop profile adds the HMI stack (default 0)
 #   BASE_FLAVOR=-slim|          base image suffix; desktop defaults to standard
 #   HOSTNAME=<name>             rootfs hostname (default debian-lite)
+#   OPENTINA_TARGET_BOARD       radxa_a7a or demo_aiot_a733_v3 for trimmed Mesa
+#   OPENTINA_MESA_DEBS_TAR_URL  HTTPS URL or file:///absolute/path for arm64 OpenTina Mesa bundle ("" uses trixie-backports)
+#   OPENTINA_MESA_DEBS_TAR_SHA256 SHA-256 required when OPENTINA_MESA_DEBS_TAR_URL is non-empty
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -88,11 +91,18 @@ ROOTFS_HOSTNAME="${OPENTINA_DEBIAN_HOSTNAME:-${_env_hostname:-debian-${PROFILE_T
 TAR_GZ="${OUT}/${OUT_BASE}.tar.gz"
 EXT4_IMG="${OUT}/${OUT_BASE}.ext4"
 
+# Keep an empty bind source for builds without a local bundle.
+MESA_STAGE="${DEBIAN_DIR}/.mesa-staging"
+mkdir "$MESA_STAGE"
+trap 'rm -rf "$MESA_STAGE"' EXIT
+: > "$MESA_STAGE/.keep"
+
 # Snapshot OPENTINA_OEM_DIR into the build context so Dockerfile.rootfs can
 # COPY it unconditionally. Always present (empty = no-op); cleaned on exit.
 OEM_STAGE="${DEBIAN_DIR}/.oem-staging"
 rm -rf "${OEM_STAGE}"
 mkdir -p "${OEM_STAGE}"
+trap 'rm -rf "${OEM_STAGE}" "${MESA_STAGE}"' EXIT
 if [ -n "${OPENTINA_OEM_DIR:-}" ]; then
     if [ -d "${OPENTINA_OEM_DIR}" ]; then
         echo "==> OEM staging: ${OPENTINA_OEM_DIR} -> ${OEM_STAGE}"
@@ -102,7 +112,6 @@ if [ -n "${OPENTINA_OEM_DIR:-}" ]; then
         exit 1
     fi
 fi
-trap 'rm -rf "${OEM_STAGE}"' EXIT
 
 # OpenTina custom packages (OPENTINA_CUSTOM_DEBS): .debs built by the
 # build_<repo> components (scripts/custom-pkg.sh) land in
@@ -126,6 +135,36 @@ fi
 BUILDER_ARG=()
 [ -n "${BUILDX_BUILDER:-}" ] && BUILDER_ARG=(--builder "${BUILDX_BUILDER}")
 
+MESA_ARGS=()
+if [[ "$DESKTOP" == 1 && "$RELEASE" == "trixie" && "$ARCH" == arm64 ]]; then
+    if [[ -n "${OPENTINA_MESA_DEBS_TAR_URL:-}" ]]; then
+        case "${OPENTINA_TARGET_BOARD:-}" in
+            radxa_a7a|demo_aiot_a733_v3) ;;
+            *) echo "Trimmed Mesa requires an A733 OPENTINA_TARGET_BOARD" >&2; exit 1 ;;
+        esac
+        if [[ ! "${OPENTINA_MESA_DEBS_TAR_SHA256:-}" =~ ^[0-9a-fA-F]{64}$ ]]; then
+            echo "OPENTINA_MESA_DEBS_TAR_SHA256 must be a SHA-256 digest" >&2
+            exit 1
+        fi
+        mesa_url="$OPENTINA_MESA_DEBS_TAR_URL"
+        case "$mesa_url" in
+            file:///*)
+                mesa_file="${mesa_url#file://}"
+                [[ -f "$mesa_file" ]] || { echo "Missing Mesa bundle" >&2; exit 1; }
+                printf '%s  %s\n' "$OPENTINA_MESA_DEBS_TAR_SHA256" "$mesa_file" | sha256sum --strict -c -
+                cp "$mesa_file" "$MESA_STAGE/mesa.tar.gz"
+                mesa_url=file:///run/mesa/mesa.tar.gz ;;
+            https://*) ;;
+            *) echo "Use HTTPS or an absolute file URL for Mesa" >&2; exit 1 ;;
+        esac
+        MESA_ARGS+=(--build-arg "MESA_DEBS_TAR_URL=$mesa_url"
+                    --build-arg "MESA_DEBS_TAR_SHA256=$OPENTINA_MESA_DEBS_TAR_SHA256")
+    elif [[ -n "${OPENTINA_MESA_DEBS_TAR_SHA256:-}" ]]; then
+        echo "OPENTINA_MESA_DEBS_TAR_URL is required with a digest" >&2
+        exit 1
+    fi
+fi
+
 echo "==> buildx build --platform=${PLATFORM} -f docker/Dockerfile.rootfs (SUITE=${RELEASE})"
 docker buildx build "${BUILDER_ARG[@]}" \
     --platform "${PLATFORM}" \
@@ -141,13 +180,14 @@ docker buildx build "${BUILDER_ARG[@]}" \
     --build-arg "DESKTOP=${DESKTOP}" \
     --build-arg "BASE_FLAVOR=${BASE_FLAVOR}" \
     --build-arg "SERIAL_FIX=${SERIAL_FIX:-0}" \
+    "${MESA_ARGS[@]}" \
     -o "type=tar,dest=${RAW_TAR}" \
     "${DEBIAN_DIR}"
 
 # buildx -o type=tar emits the filesystem at root '/'; downstream mk-image.sh
 # uses tar --strip-components=1 on a top-level 'rootfs/' dir, so re-wrap.
 WRAP_DIR="$(mktemp -d -t opentina-buildx.XXXXXX)"
-trap 'rm -rf "${WRAP_DIR}" "${OEM_STAGE}" "${RAW_TAR}"' EXIT
+trap 'rm -rf "${WRAP_DIR}" "${OEM_STAGE}" "${RAW_TAR}" "${MESA_STAGE}"' EXIT
 mkdir -p "${WRAP_DIR}/rootfs"
 
 _owner_uid="${HOST_UID:-$(id -u)}"
