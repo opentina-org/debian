@@ -1,0 +1,24 @@
+#!/bin/sh
+# Select the graphical session for the next boot. The current seat stays active.
+set -eu
+preference=/etc/opentina-native-x11
+case "${1:-status}" in
+    status)
+        [ "$#" -le 1 ] || exit 2
+        boot=wayland
+        next=wayland
+        [ ! -e /run/opentina-native-x11 ] || boot=x11
+        [ ! -e "$preference" ] || next=x11
+        printf 'Boot selection: %s\nNext boot: %s\n' "$boot" "$next"
+        ;;
+    x11|wayland)
+        [ "$#" -eq 1 ] || exit 2
+        if [ "$1" = x11 ]; then
+            touch "$preference"
+        else
+            rm -f "$preference"
+        fi
+        printf 'Next boot: %s\n' "$1"
+        ;;
+    *) echo "Usage: opentina-display-session [status|x11|wayland]" >&2; exit 2 ;;
+esac
